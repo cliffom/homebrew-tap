@@ -1,0 +1,92 @@
+name: Update Turbo Go
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: turbo-go-release
+
+env:
+  FORMULA: Formula/turbo-go.rb
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && github.repository == 'cliffom/homebrew-tap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.release.outputs.changed }}
+      candidate: ${{ steps.release.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 update.py
+          echo "candidate=$(git hash-object "$FORMULA")" >> "$GITHUB_OUTPUT"
+          if ! git diff --quiet -- "$FORMULA"; then
+            git diff -- "$FORMULA"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    needs: check
+    if: needs.check.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      CANDIDATE: ${{ needs.check.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare the same candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(python3 update.py)
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+          test "$(git hash-object "$FORMULA")" = "$CANDIDATE"
+      - name: Exercise the tap on Apple Silicon
+        run: |
+          test "$(uname -m)" = arm64
+          brew tap cliffom/tap "$GITHUB_WORKSPACE"
+          package=cliffom/tap/turbo-go
+          brew install "$package"
+          if ! git diff --quiet -- "$FORMULA"; then
+            cp "$FORMULA" "$(brew --repository cliffom/tap)/$FORMULA"
+            brew upgrade "$package"
+          fi
+          test -x "$(brew --cellar)/turbo-go/$VERSION/bin/tgo"
+          brew test "$package"
+          tgo --help
+          brew uninstall "$package"
+
+  publish:
+    needs: [check, verify]
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Commit only the verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ needs.check.outputs.candidate }}
+        run: |
+          tag=$(python3 update.py)
+          test "$(git hash-object "$FORMULA")" = "$CANDIDATE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Turbo Go to $tag" -- "$FORMULA"
+          git push origin HEAD:main
