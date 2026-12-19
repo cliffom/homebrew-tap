@@ -1,9 +1,9 @@
 class TurboGo < Formula
   desc "Keyboard-driven terminal IDE for Go"
   homepage "https://github.com/cliffom/turbo-go"
-  url "https://github.com/cliffom/turbo-go/releases/download/v0.16.0/turbo-go-darwin-arm64.tar.gz"
-  version "0.16.0"
-  sha256 "dcec0edaaf65d363449f32cb9577fed411d4a46022109bcb67ed14fb8bb31a05"
+  url "https://github.com/cliffom/turbo-go/releases/download/v0.17.0/turbo-go-darwin-arm64.tar.gz"
+  version "0.17.0"
+  sha256 "6e06c15dc84e9bc08bbb8275dd547486f813000782ac3fdf834248e116a9bbf1"
   license "MIT"
 
   depends_on arch: :arm64
